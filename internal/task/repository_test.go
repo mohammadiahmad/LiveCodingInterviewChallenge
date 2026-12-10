@@ -65,7 +65,7 @@ func TestCreateReservedTaskAllowsOnlyOneConcurrentUpload(t *testing.T) {
 	}
 }
 
-func TestUploadAndProcessingStatusesAreIndependentAndReservationReleases(t *testing.T) {
+func TestUploadAndProcessingStatusesAreIndependentAndReservationLastsUntilCompletion(t *testing.T) {
 	repo := newTestRepository(t)
 	ctx := context.Background()
 	if _, err := repo.CreateReservedTask(ctx, "task-1", "session-1"); err != nil {
@@ -85,8 +85,14 @@ func TestUploadAndProcessingStatusesAreIndependentAndReservationReleases(t *test
 	if got.UploadStatus != UploadCompleted || got.ProcessingStatus != StatusProcessing {
 		t.Fatalf("got upload=%q processing=%q, want completed/processing", got.UploadStatus, got.ProcessingStatus)
 	}
+	if _, err := repo.CreateReservedTask(ctx, "task-2", "session-1"); !errors.Is(err, ErrUploadInFlight) {
+		t.Fatalf("CreateReservedTask() error = %v, want ErrUploadInFlight while processing", err)
+	}
+	if err := repo.UpdateProcessingStatus(ctx, "task-1", StatusCompleted); err != nil {
+		t.Fatalf("UpdateProcessingStatus() error = %v", err)
+	}
 	if _, err := repo.CreateReservedTask(ctx, "task-2", "session-1"); err != nil {
-		t.Fatalf("reservation was not released after upload completion: %v", err)
+		t.Fatalf("reservation was not released after processing completed: %v", err)
 	}
 }
 

@@ -11,7 +11,7 @@ import (
 
 var (
 	ErrNotFound       = errors.New("task not found")
-	ErrUploadInFlight = errors.New("session already has an upload in progress")
+	ErrUploadInFlight = errors.New("session already has an upload or task in progress")
 	ErrInvalidSession = errors.New("session is not associated with a user")
 )
 
@@ -72,6 +72,15 @@ func (r *Repository) CreateReservedTask(ctx context.Context, id, sessionID strin
 	} else if err != nil {
 		return Task{}, err
 	}
+	err = tx.QueryRowContext(ctx, `SELECT 1 FROM tasks
+		WHERE session_id = ? AND processing_status IN (?, ?)
+		LIMIT 1`, sessionID, StatusPending, StatusProcessing).Scan(&exists)
+	if err == nil {
+		return Task{}, ErrUploadInFlight
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return Task{}, err
+	}
 	now := time.Now().UTC()
 	t := Task{ID: id, SessionID: sessionID, UploadStatus: UploadInProgress, ProcessingStatus: StatusPending, CreatedAt: now, UpdatedAt: now}
 	_, err = tx.ExecContext(ctx, `INSERT INTO tasks(id,file_path,session_id,upload_status,processing_status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)`, t.ID, t.FilePath, t.SessionID, t.UploadStatus, t.ProcessingStatus, now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
@@ -109,22 +118,37 @@ func (r *Repository) FinishUpload(ctx context.Context, id, path string, status U
 	if n == 0 {
 		return ErrNotFound
 	}
-	if _, err = tx.ExecContext(ctx, `DELETE FROM active_uploads WHERE task_id=?`, id); err != nil {
-		return err
+	if status == UploadFailed {
+		if _, err = tx.ExecContext(ctx, `DELETE FROM active_uploads WHERE task_id=?`, id); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
 
 func (r *Repository) UpdateProcessingStatus(ctx context.Context, id string, status ProcessingStatus) error {
-	res, err := r.db.ExecContext(ctx, `UPDATE tasks SET processing_status=?,updated_at=? WHERE id=?`, status, time.Now().UTC().Format(time.RFC3339Nano), id)
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `UPDATE tasks SET processing_status=?,updated_at=? WHERE id=?`, status, time.Now().UTC().Format(time.RFC3339Nano), id)
 	if err != nil {
 		return err
 	}
 	n, err := res.RowsAffected()
-	if err == nil && n == 0 {
+	if err != nil {
+		return err
+	}
+	if n == 0 {
 		return ErrNotFound
 	}
-	return err
+	if status == StatusCompleted || status == StatusFailed {
+		if _, err = tx.ExecContext(ctx, `DELETE FROM active_uploads WHERE task_id=?`, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (r *Repository) Get(ctx context.Context, id string) (Task, error) {

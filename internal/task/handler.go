@@ -30,7 +30,9 @@ func (h *Handler) Upload(c *fiber.Ctx) error {
 		case errors.Is(err, ErrInvalidSession):
 			return fiber.ErrUnauthorized
 		case errors.Is(err, ErrUploadInFlight):
-			return fiber.ErrConflict
+			return c.Status(fiber.StatusConflict).JSON(fiber.Map{
+				"error": "This session already has an upload or task in progress.",
+			})
 		case errors.Is(err, ErrQueueFull):
 			return fiber.ErrServiceUnavailable
 		case errors.Is(err, fiber.ErrBadRequest):
