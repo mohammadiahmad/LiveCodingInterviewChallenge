@@ -34,9 +34,6 @@ func main() {
 	pool := worker.NewPool(ctx, repo, cfg.Worker.Count, cfg.Worker.QueueCapacity, func(context.Context, task.Task) error { return nil })
 	service := task.NewService(repo, pool, uploadDir)
 	app := fiber.New()
-	app.Get("/", func(c *fiber.Ctx) error {
-		return c.SendFile("./web/index.html")
-	})
 	task.RegisterRoutes(app, task.NewHandler(service))
 	go func() {
 		if err := app.Listen(cfg.Server.Address); err != nil {
