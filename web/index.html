@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f7fb">
+  <title>Excel Task Upload</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: #172033;
+      background: #f5f7fb;
+      font-synthesis: none;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; }
+    main { width: min(100% - 32px, 760px); margin: 0 auto; padding: 64px 0; }
+    .eyebrow { color: #52627b; font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+    h1 { margin: 10px 0 8px; font-size: clamp(30px, 5vw, 42px); letter-spacing: -.04em; }
+    .intro { max-width: 580px; margin: 0; color: #5c687d; line-height: 1.6; }
+    .panel { margin-top: 28px; padding: 28px; border: 1px solid #e1e6ef; border-radius: 16px; background: #fff; box-shadow: 0 10px 30px rgb(23 32 51 / 5%); }
+    h2 { margin: 0 0 20px; font-size: 19px; letter-spacing: -.02em; }
+    label { display: block; margin: 18px 0 8px; color: #344158; font-size: 14px; font-weight: 650; }
+    input[type="text"], input[type="file"] { width: 100%; min-height: 46px; padding: 11px 12px; border: 1px solid #ccd4e0; border-radius: 9px; background: #fff; color: #172033; font: inherit; }
+    input[type="file"] { padding: 8px; }
+    input:focus-visible, button:focus-visible { outline: 3px solid #9ab8ff; outline-offset: 2px; }
+    .hint { margin: 7px 0 0; color: #68758a; font-size: 13px; }
+    button { min-height: 44px; margin-top: 20px; padding: 0 18px; border: 0; border-radius: 9px; background: #2457c5; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+    button:hover { background: #1948ae; }
+    button:disabled { opacity: .6; cursor: wait; }
+    .row { display: flex; align-items: end; gap: 12px; }
+    .row > div { flex: 1; }
+    .row button { flex: 0 0 auto; }
+    .notice { margin-top: 16px; padding: 12px 14px; border-radius: 9px; font-size: 14px; line-height: 1.5; }
+    .notice[hidden], .task-card[hidden] { display: none; }
+    .notice.error { background: #fff0ef; color: #9c2d26; }
+    .notice.success { background: #eaf7ef; color: #21663b; }
+    .task-card { margin-top: 22px; padding: 20px; border: 1px solid #dfe5ef; border-radius: 12px; background: #fbfcfe; }
+    .task-card h3 { margin: 0 0 16px; font-size: 16px; }
+    dl { display: grid; grid-template-columns: minmax(120px, .7fr) 1.3fr; gap: 10px 16px; margin: 0; font-size: 14px; }
+    dt { color: #69758a; }
+    dd { margin: 0; color: #202c41; font-weight: 600; overflow-wrap: anywhere; }
+    .status { display: inline-block; padding: 4px 9px; border-radius: 99px; background: #edf1f7; color: #38465e; font-size: 12px; font-weight: 700; }
+    footer { margin-top: 22px; color: #778297; font-size: 12px; line-height: 1.5; }
+    @media (max-width: 560px) {
+      main { padding: 36px 0; }
+      .panel { padding: 21px; }
+      .row { align-items: stretch; flex-direction: column; gap: 0; }
+      .row button { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="eyebrow">Task processing</div>
+    <h1>Upload an Excel file</h1>
+    <p class="intro">Submit a workbook for background processing and check the task status here.</p>
+
+    <section class="panel" aria-labelledby="upload-heading">
+      <h2 id="upload-heading">New upload</h2>
+      <form id="upload-form">
+        <label for="session-id">Session ID</label>
+        <input id="session-id" name="session" type="text" autocomplete="off" placeholder="Enter your session ID" required>
+
+        <label for="file">Excel workbook</label>
+        <input id="file" name="file" type="file" accept=".xls,.xlsx" required>
+        <p class="hint">Supported file types: .xls and .xlsx</p>
+
+        <button id="upload-button" type="submit">Upload workbook</button>
+      </form>
+      <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+      <div id="task-card" class="task-card" aria-live="polite" hidden>
+        <h3>Task status</h3>
+        <dl>
+          <dt>Task ID</dt><dd id="task-id-value"></dd>
+          <dt>File upload</dt><dd><span id="upload-status" class="status"></span></dd>
+          <dt>Processing</dt><dd><span id="processing-status" class="status"></span></dd>
+          <dt>Created</dt><dd id="created-at"></dd>
+        </dl>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="lookup-heading">
+      <h2 id="lookup-heading">Check an existing task</h2>
+      <form id="lookup-form" class="row">
+        <div>
+          <label for="lookup-id">Task ID</label>
+          <input id="lookup-id" type="text" placeholder="Paste a task ID" required>
+        </div>
+        <button type="submit">Check status</button>
+      </form>
+    </section>
+
+    <footer>Excel parsing and business-specific processing are not enabled in this exercise.</footer>
+  </main>
+
+  <script>
+    const uploadForm = document.querySelector("#upload-form");
+    const uploadButton = document.querySelector("#upload-button");
+    const notice = document.querySelector("#notice");
+    const taskCard = document.querySelector("#task-card");
+    const lookupId = document.querySelector("#lookup-id");
+
+    function showNotice(message, type) {
+      notice.textContent = message;
+      notice.className = `notice ${type}`;
+      notice.hidden = false;
+    }
+
+    function showTask(task) {
+      document.querySelector("#task-id-value").textContent = task.id;
+      document.querySelector("#upload-status").textContent = task.upload_status;
+      document.querySelector("#processing-status").textContent = task.processing_status;
+      document.querySelector("#created-at").textContent = new Date(task.created_at).toLocaleString();
+      taskCard.hidden = false;
+    }
+
+    async function readResponse(response) {
+      const contentType = response.headers.get("content-type") || "";
+      return contentType.includes("application/json") ? response.json() : response.text();
+    }
+
+    uploadForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      notice.hidden = true;
+      uploadButton.disabled = true;
+      uploadButton.textContent = "Uploading…";
+      try {
+        const formData = new FormData(uploadForm);
+        const session = formData.get("session");
+        formData.delete("session");
+        const response = await fetch("/tasks/upload", {
+          method: "POST",
+          headers: { "X-Session-ID": session },
+          body: formData,
+        });
+        const result = await readResponse(response);
+        if (!response.ok) {
+          throw new Error(typeof result === "string" ? result : result.error || response.statusText);
+        }
+        showTask(result);
+        lookupId.value = result.id;
+        showNotice("Upload accepted. The task is queued for processing.", "success");
+      } catch (error) {
+        showNotice(error.message || "Upload failed.", "error");
+      } finally {
+        uploadButton.disabled = false;
+        uploadButton.textContent = "Upload workbook";
+      }
+    });
+
+    document.querySelector("#lookup-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      notice.hidden = true;
+      const id = lookupId.value.trim();
+      try {
+        const response = await fetch(`/tasks/${encodeURIComponent(id)}`);
+        const result = await readResponse(response);
+        if (!response.ok) {
+          throw new Error(typeof result === "string" ? result : result.error || response.statusText);
+        }
+        showTask(result);
+        showNotice("Task status updated.", "success");
+      } catch (error) {
+        showNotice(error.message || "Could not retrieve task status.", "error");
+      }
+    });
+  </script>
+</body>
+</html>
